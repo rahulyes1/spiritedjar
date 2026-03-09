@@ -42,11 +42,11 @@ const LEVELS = [
   { id: 2,  name: "Mossy Shelf",         colors: 3, jars: 5,  empty: 2 },
   { id: 3,  name: "Sunlit Pantry",       colors: 3, jars: 5,  empty: 2 },
   { id: 4,  name: "Forest Apothecary",   colors: 4, jars: 6,  empty: 2 },
-  { id: 5,  name: "Moonlit Cellar",      colors: 4, jars: 6,  empty: 2 },
+  { id: 5,  name: "Moonlit Cellar",      colors: 4, jars: 6,  empty: 1 },
   { id: 6,  name: "Crystal Grotto",      colors: 5, jars: 7,  empty: 2 },
-  { id: 7,  name: "Ancient Library",     colors: 5, jars: 7,  empty: 2 },
+  { id: 7,  name: "Ancient Library",     colors: 5, jars: 7,  empty: 1 },
   { id: 8,  name: "Spirit Sanctum",      colors: 6, jars: 8,  empty: 2 },
-  { id: 9,  name: "Elder's Workshop",    colors: 6, jars: 8,  empty: 2 },
+  { id: 9,  name: "Elder's Workshop",    colors: 6, jars: 8,  empty: 1 },
   { id: 10, name: "Heart of the Forest", colors: 7, jars: 9,  empty: 2 },
   // ── Levels 11–20 (new harder levels) ─────────────────────────────────────
   { id: 11, name: "Witch's Hollow",      colors: 7, jars: 9,  empty: 1 },
@@ -104,8 +104,18 @@ function generatePuzzle(numColors, totalJars, emptyJars) {
     for (let i = 0; i < emptyJars; i++) jars.push([]);
     attempts++;
     if (attempts > 200) break;
-  } while (checkWin(jars) || !hasValidMove(jars));
+  } while (checkWin(jars) || !hasValidMove(jars) || hasTooEasyJar(jars));
   return jars;
+}
+
+function hasTooEasyJar(jars) {
+  for (const jar of jars) {
+    if (jar.length < JAR_CAPACITY) continue;
+    const counts = {};
+    for (const l of jar) counts[l] = (counts[l] || 0) + 1;
+    if (Math.max(...Object.values(counts)) >= 3) return true;
+  }
+  return false;
 }
 
 function checkWin(jars) {
@@ -199,7 +209,7 @@ function generatePuzzleSeeded(numColors, totalJars, emptyJars, seed) {
     for (let i = 0; i < emptyJars; i++) jars.push([]);
     attempts++;
     if (attempts > 200) break;
-  } while (checkWin(jars) || !hasValidMove(jars));
+  } while (checkWin(jars) || !hasValidMove(jars) || hasTooEasyJar(jars));
   return jars;
 }
 
@@ -700,7 +710,7 @@ export default function SpiritJars() {
 
         const stars = timerMode
           ? (timeLeft > totalTime * 0.6 ? 3 : timeLeft > 0 ? 2 : 1)
-          : (hintsUsed === 0 && nextMoves <= lv.colors * 3 ? 3 : nextMoves <= lv.colors * 5 ? 2 : 1);
+          : (hintsUsed === 0 && nextMoves <= lv.colors * 2 ? 3 : nextMoves <= lv.colors * 4 ? 2 : 1);
 
         if (isDaily) {
           saveDailyRecord({ completed: true, stars, moves: nextMoves });
@@ -772,7 +782,7 @@ export default function SpiritJars() {
 
   const liveStars = timerMode
     ? (timeLeft > totalTime * 0.6 ? 3 : timeLeft > 0 ? 2 : 1)
-    : (moves <= (lv?.colors ?? 2) * 3 ? 3 : moves <= (lv?.colors ?? 2) * 5 ? 2 : 1);
+    : (moves <= (lv?.colors ?? 2) * 2 ? 3 : moves <= (lv?.colors ?? 2) * 4 ? 2 : 1);
 
   /* ────────── CAULDRON ────────── */
   if (screen === "cauldron") return <PotionBlending onBack={() => setScreen("title")} />;
@@ -1029,7 +1039,7 @@ export default function SpiritJars() {
       {result === "win" && (() => {
         const winStars = timerMode
           ? (timeLeft > totalTime * 0.6 ? 3 : timeLeft > 0 ? 2 : 1)
-          : (hintsUsed === 0 && moves <= lv.colors * 3 ? 3 : moves <= lv.colors * 5 ? 2 : 1);
+          : (hintsUsed === 0 && moves <= lv.colors * 2 ? 3 : moves <= lv.colors * 4 ? 2 : 1);
         const goNext = (fn) => { setWinExiting(true); setTimeout(() => { setWinExiting(false); fn(); }, 300); };
         return (
           <div style={{ position: "fixed", inset: 0, background: `linear-gradient(160deg,${s.sky1}f2,${s.sky2}f5)`, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", zIndex: 500, animation: winExiting ? "winFadeOut 0.3s ease forwards" : "fadeUp 0.45s ease", backdropFilter: "blur(18px)", WebkitBackdropFilter: "blur(18px)", userSelect: "none" }}>
