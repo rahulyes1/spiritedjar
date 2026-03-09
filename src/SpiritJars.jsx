@@ -1,4 +1,5 @@
 import { useState, useCallback, useMemo, useRef, useEffect } from "react";
+import PotionBlending from "./PotionBlending";
 
 /**
  * SpiritJars — Potion Sorting Puzzle Game  v2.0
@@ -136,6 +137,33 @@ function getValidTargets(jars, srcIdx) {
   return valid;
 }
 
+function computeHint(jars) {
+  // Priority 1: moves that complete the destination jar
+  for (let from = 0; from < jars.length; from++) {
+    if (jars[from].length === 0) continue;
+    const topColor = jars[from][jars[from].length - 1];
+    for (let to = 0; to < jars.length; to++) {
+      if (from === to || jars[to].length >= JAR_CAPACITY) continue;
+      if (jars[to].length > 0 && jars[to][jars[to].length - 1] !== topColor) continue;
+      const toAfter = [...jars[to]];
+      const fromCopy = [...jars[from]];
+      while (fromCopy.length > 0 && toAfter.length < JAR_CAPACITY && fromCopy[fromCopy.length - 1] === topColor)
+        toAfter.push(fromCopy.pop());
+      if (toAfter.length === JAR_CAPACITY && toAfter.every(l => l === toAfter[0])) return { from, to };
+    }
+  }
+  // Priority 2: any valid move
+  for (let from = 0; from < jars.length; from++) {
+    if (jars[from].length === 0) continue;
+    const topColor = jars[from][jars[from].length - 1];
+    for (let to = 0; to < jars.length; to++) {
+      if (from === to || jars[to].length >= JAR_CAPACITY) continue;
+      if (jars[to].length === 0 || jars[to][jars[to].length - 1] === topColor) return { from, to };
+    }
+  }
+  return null;
+}
+
 // ── Seeded PRNG (mulberry32) ──────────────────────────────────────────────
 function mulberry32(seed) {
   return function () {
@@ -195,7 +223,7 @@ function saveProgress(data) {
 }
 
 function loadSettings() {
-  const defaults = { sound: true, haptics: true, colorBlind: false };
+  const defaults = { sound: true, haptics: true, colorBlind: false, timerMode: false };
   try { return { ...defaults, ...JSON.parse(localStorage.getItem("spiritjars_settings") || "{}") }; }
   catch { return defaults; }
 }
@@ -336,7 +364,7 @@ function Companion({ mood }) {
 }
 
 /* ═══════════════════ JAR ═══════════════════ */
-function Jar({ layers, selected, completed, hintTarget, shake, onClick, index, colorBlind }) {
+function Jar({ layers, selected, completed, hintTarget, hintSource, shake, onClick, index, colorBlind }) {
   const isSorted = layers.length === JAR_CAPACITY && layers.every(l => l === layers[0]);
   const bubbles = useMemo(() =>
     Array.from({ length: JAR_CAPACITY }, (_, i) => ({
@@ -347,20 +375,23 @@ function Jar({ layers, selected, completed, hintTarget, shake, onClick, index, c
 
   let borderColor = "rgba(255,255,255,0.4)";
   if (selected) borderColor = "rgba(232,180,74,0.9)";
+  else if (hintSource) borderColor = "rgba(255,210,50,0.95)";
   else if (hintTarget) borderColor = "rgba(100,220,100,0.8)";
   else if (isSorted) borderColor = "rgba(102,187,106,0.8)";
 
   let bodyBg = "linear-gradient(135deg,rgba(255,255,255,0.28),rgba(255,255,255,0.10))";
   if (selected) bodyBg = "linear-gradient(135deg,rgba(255,255,255,0.50),rgba(255,255,255,0.28))";
+  else if (hintSource) bodyBg = "linear-gradient(135deg,rgba(255,255,255,0.48),rgba(255,240,180,0.22))";
   else if (hintTarget) bodyBg = "linear-gradient(135deg,rgba(255,255,255,0.40),rgba(200,255,200,0.20))";
 
   let shadow = "0 4px 16px rgba(0,0,0,0.06),inset 0 0 10px rgba(255,255,255,0.10)";
   if (selected) shadow = "0 0 22px rgba(232,180,74,0.40),inset 0 0 18px rgba(255,255,255,0.18),0 8px 28px rgba(0,0,0,0.10)";
+  else if (hintSource) shadow = "0 0 24px rgba(255,210,50,0.55),inset 0 0 16px rgba(255,255,255,0.15)";
   else if (hintTarget) shadow = "0 0 20px rgba(100,220,100,0.40),inset 0 0 12px rgba(255,255,255,0.12)";
   else if (isSorted) shadow = "0 0 26px rgba(102,187,106,0.45),inset 0 0 16px rgba(255,255,255,0.15)";
 
   return (
-    <div onClick={onClick} style={{ display: "flex", flexDirection: "column", alignItems: "center", cursor: "pointer", transition: "transform 0.22s cubic-bezier(0.34,1.56,0.64,1)", transform: selected ? "translateY(-16px) scale(1.09)" : "scale(1)", animation: shake ? "jarShake 0.42s ease" : isSorted && completed ? "jarComplete 0.7s ease" : `jarAppear 0.4s ${index * 0.05}s both`, WebkitTapHighlightColor: "transparent", touchAction: "manipulation", userSelect: "none", WebkitUserSelect: "none", padding: "4px 3px", minWidth: 64 }}>
+    <div onClick={onClick} style={{ display: "flex", flexDirection: "column", alignItems: "center", cursor: "pointer", transition: "transform 0.22s cubic-bezier(0.34,1.56,0.64,1)", transform: selected ? "translateY(-16px) scale(1.09)" : hintSource ? "translateY(-8px) scale(1.05)" : "scale(1)", animation: shake ? "jarShake 0.42s ease" : isSorted && completed ? "jarComplete 0.7s ease" : hintSource ? "hintSourcePulse 0.7s ease-in-out infinite" : `jarAppear 0.4s ${index * 0.05}s both`, WebkitTapHighlightColor: "transparent", touchAction: "manipulation", userSelect: "none", WebkitUserSelect: "none", padding: "4px 3px", minWidth: 64 }}>
       {/* Cork */}
       <div style={{ width: 30, height: 12, background: selected ? "linear-gradient(180deg,#D4A860,#A07840)" : "linear-gradient(180deg,#C4A070,#907050)", borderRadius: "5px 5px 2px 2px", marginBottom: -2, zIndex: 3, boxShadow: selected ? "0 0 12px rgba(232,180,74,0.55)" : "0 2px 5px rgba(0,0,0,0.18)", transition: "all 0.25s", border: "1px solid rgba(255,255,255,0.25)" }} />
       {/* Body */}
@@ -497,6 +528,21 @@ export default function SpiritJars() {
   const [showTutorial, setShowTutorial]   = useState(false);
   const [tutorialStep, setTutorialStep]   = useState(0);
   const [isDaily, setIsDaily]             = useState(false);
+
+  // ── Hint system ────────────────────────────────────────────────────────────
+  const [hintFrom, setHintFrom]           = useState(-1);
+  const [hintTo, setHintTo]               = useState(-1);
+  const [hintsUsed, setHintsUsed]         = useState(0);
+  const hintTimerRef                      = useRef(null);
+
+  // ── Win exit animation ─────────────────────────────────────────────────────
+  const [winExiting, setWinExiting]       = useState(false);
+
+  // ── Speed Brew timer ───────────────────────────────────────────────────────
+  const [timerMode, setTimerMode]         = useState(() => loadSettings().timerMode);
+  const [timeLeft, setTimeLeft]           = useState(0);
+  const [totalTime, setTotalTime]         = useState(0);
+  const timerRef                          = useRef(null);
   const [dailyStreak, setDailyStreak]     = useState(0);
   const [dailyDone, setDailyDone]         = useState(false);
   const [showConfetti, setShowConfetti]   = useState(false);
@@ -545,6 +591,8 @@ export default function SpiritJars() {
   const startLevel = useCallback((idx) => {
     const l = LEVELS[idx];
     clearMoodTimers();
+    clearInterval(timerRef.current);
+    clearTimeout(hintTimerRef.current);
     setLevelIdx(idx);
     setIsDaily(false);
     setJars(generatePuzzle(l.colors, l.jars, l.empty));
@@ -552,6 +600,10 @@ export default function SpiritJars() {
     setCompletedJars(new Set()); setCompanionMood("idle");
     setHistory([]); setPourAnim(null); setShakeJar(-1);
     setPaused(false); setShowConfetti(false);
+    setHintFrom(-1); setHintTo(-1); setHintsUsed(0);
+    setWinExiting(false);
+    const totalT = l.colors * 30;
+    setTotalTime(totalT); setTimeLeft(totalT);
     setScreen("game");
     if (!localStorage.getItem("spiritjars_tutorialDone")) {
       setShowTutorial(true); setTutorialStep(0);
@@ -561,6 +613,8 @@ export default function SpiritJars() {
   const startDailyChallenge = useCallback(() => {
     const cfg = getDailyConfig();
     clearMoodTimers();
+    clearInterval(timerRef.current);
+    clearTimeout(hintTimerRef.current);
     setLevelIdx(-1);
     setIsDaily(true);
     setJars(generatePuzzleSeeded(cfg.colors, cfg.jars, cfg.empty, cfg.seed));
@@ -568,6 +622,10 @@ export default function SpiritJars() {
     setCompletedJars(new Set()); setCompanionMood("idle");
     setHistory([]); setPourAnim(null); setShakeJar(-1);
     setPaused(false); setShowConfetti(false);
+    setHintFrom(-1); setHintTo(-1); setHintsUsed(0);
+    setWinExiting(false);
+    const totalT = cfg.colors * 30;
+    setTotalTime(totalT); setTimeLeft(totalT);
     setScreen("game");
     if (!localStorage.getItem("spiritjars_tutorialDone")) {
       setShowTutorial(true); setTutorialStep(0);
@@ -640,7 +698,9 @@ export default function SpiritJars() {
         setShowConfetti(true);
         setTimeout(() => setShowConfetti(false), 3200);
 
-        const stars = nextMoves <= lv.colors * 3 ? 3 : nextMoves <= lv.colors * 5 ? 2 : 1;
+        const stars = timerMode
+          ? (timeLeft > totalTime * 0.6 ? 3 : timeLeft > 0 ? 2 : 1)
+          : (hintsUsed === 0 && nextMoves <= lv.colors * 3 ? 3 : nextMoves <= lv.colors * 5 ? 2 : 1);
 
         if (isDaily) {
           saveDailyRecord({ completed: true, stars, moves: nextMoves });
@@ -661,7 +721,7 @@ export default function SpiritJars() {
         }
       }
     }, 350);
-  }, [jars, selected, result, paused, moves, levelIdx, lv, isDaily, completedJars, triggerShake, clearMoodTimers, snd, hap]);
+  }, [jars, selected, result, paused, moves, levelIdx, lv, isDaily, completedJars, triggerShake, clearMoodTimers, snd, hap, timerMode, timeLeft, totalTime, hintsUsed]);
 
   const undo = useCallback(() => {
     if (history.length === 0) return;
@@ -677,7 +737,45 @@ export default function SpiritJars() {
     else startLevel(levelIdx);
   }, [isDaily, levelIdx, startLevel, startDailyChallenge]);
 
-  const liveStars = moves <= (lv?.colors ?? 2) * 3 ? 3 : moves <= (lv?.colors ?? 2) * 5 ? 2 : 1;
+  const handleHint = useCallback(() => {
+    if (result || !jars.length) return;
+    clearTimeout(hintTimerRef.current);
+    snd(playClickSound);
+    const h = computeHint(jars);
+    if (!h) return;
+    setHintFrom(h.from);
+    setHintTo(h.to);
+    setSelected(-1);
+    setHintsUsed(n => n + 1);
+    hintTimerRef.current = setTimeout(() => { setHintFrom(-1); setHintTo(-1); }, 2200);
+  }, [jars, result, snd]);
+
+  // Timer countdown effect
+  useEffect(() => {
+    if (screen !== "game" || !timerMode || paused || result) {
+      clearInterval(timerRef.current);
+      return;
+    }
+    timerRef.current = setInterval(() => {
+      setTimeLeft(t => {
+        if (t <= 1) { clearInterval(timerRef.current); setResult("timeout"); return 0; }
+        return t - 1;
+      });
+    }, 1000);
+    return () => clearInterval(timerRef.current);
+  }, [screen, timerMode, paused, result]);
+
+  // Persist timerMode in settings
+  useEffect(() => {
+    setSettings(prev => { const u = { ...prev, timerMode }; saveSettings(u); return u; });
+  }, [timerMode]);
+
+  const liveStars = timerMode
+    ? (timeLeft > totalTime * 0.6 ? 3 : timeLeft > 0 ? 2 : 1)
+    : (moves <= (lv?.colors ?? 2) * 3 ? 3 : moves <= (lv?.colors ?? 2) * 5 ? 2 : 1);
+
+  /* ────────── CAULDRON ────────── */
+  if (screen === "cauldron") return <PotionBlending onBack={() => setScreen("title")} />;
 
   /* ────────── TITLE ────────── */
   if (screen === "title") {
@@ -710,6 +808,11 @@ export default function SpiritJars() {
           {/* Daily Challenge button */}
           <button onClick={() => { snd(playClickSound); setScreen("daily"); }} style={{ fontFamily: "'Comfortaa',cursive", fontSize: "0.95rem", fontWeight: 700, padding: "13px 40px", background: "linear-gradient(135deg,#FFD54F,#FFA726)", color: "#5D4037", border: "3px solid rgba(255,255,255,0.45)", borderRadius: 50, cursor: "pointer", letterSpacing: 2, boxShadow: "0 4px 18px rgba(255,167,38,0.35)", touchAction: "manipulation", WebkitTapHighlightColor: "transparent", minHeight: 50, display: "block", margin: "12px auto 0" }}>
             ☀ Daily Challenge {dailyDone ? "✓" : ""}
+          </button>
+
+          {/* Cauldron button */}
+          <button onClick={() => { snd(playClickSound); setScreen("cauldron"); }} style={{ fontFamily: "'Comfortaa',cursive", fontSize: "0.95rem", fontWeight: 700, padding: "13px 40px", background: "linear-gradient(135deg,#AB47BC,#7B1FA2)", color: "#fff", border: "3px solid rgba(255,255,255,0.45)", borderRadius: 50, cursor: "pointer", letterSpacing: 2, boxShadow: "0 4px 18px rgba(171,71,188,0.38)", touchAction: "manipulation", WebkitTapHighlightColor: "transparent", minHeight: 50, display: "block", margin: "10px auto 0" }}>
+            🧪 The Cauldron
           </button>
 
           <p style={{ color: "#A0C8A0", fontSize: "0.6rem", marginTop: 24, letterSpacing: 1 }}>
@@ -770,7 +873,12 @@ export default function SpiritJars() {
         <Particles season={seasonIdx} count={6} />
         <div style={{ position: "relative", zIndex: 2 }}>
           <button onClick={() => setScreen("title")} style={backBtnStyle}>← Back</button>
-          <h2 style={{ textAlign: "center", fontFamily: "'Comfortaa',cursive", color: "#3D5A36", fontSize: "1.5rem", letterSpacing: 2.5, margin: "8px 0 20px", fontWeight: 700 }}>Choose a Shelf</h2>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 12, margin: "8px 0 20px" }}>
+            <h2 style={{ textAlign: "center", fontFamily: "'Comfortaa',cursive", color: "#3D5A36", fontSize: "1.5rem", letterSpacing: 2.5, margin: 0, fontWeight: 700 }}>Choose a Shelf</h2>
+            <button onClick={() => setTimerMode(m => !m)} style={{ fontFamily: "'Comfortaa',cursive", fontSize: "0.72rem", fontWeight: 700, padding: "6px 14px", background: timerMode ? "linear-gradient(135deg,#FF7043,#E64A19)" : "rgba(255,255,255,0.55)", color: timerMode ? "#fff" : "#78A070", border: `1.5px solid ${timerMode ? "rgba(255,112,67,0.5)" : "rgba(255,255,255,0.72)"}`, borderRadius: 20, cursor: "pointer", backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)", touchAction: "manipulation", WebkitTapHighlightColor: "transparent", boxShadow: timerMode ? "0 3px 12px rgba(255,112,67,0.40)" : "none", letterSpacing: 1, transition: "all 0.2s" }}>
+              ⚡ {timerMode ? "Speed ON" : "Speed"}
+            </button>
+          </div>
 
           {/* Daily card in level grid */}
           <div style={{ maxWidth: 560, margin: "0 auto 12px" }}>
@@ -814,7 +922,7 @@ export default function SpiritJars() {
   const jarsPerRow = jars.length <= 5 ? jars.length : Math.ceil(jars.length / 2);
 
   return (
-    <div style={{ minHeight: "100dvh", background: `linear-gradient(160deg,${s.sky1},${s.sky2} 60%,${s.ground}40)`, fontFamily: "'Nunito',sans-serif", display: "flex", flexDirection: "column", alignItems: "center", padding: "env(safe-area-inset-top,12px) 8px env(safe-area-inset-bottom,16px)", position: "relative", overflow: "hidden", userSelect: "none", WebkitUserSelect: "none" }}>
+    <div onClick={(e) => { if (e.target === e.currentTarget && selected >= 0) setSelected(-1); }} style={{ minHeight: "100dvh", background: `linear-gradient(160deg,${s.sky1},${s.sky2} 60%,${s.ground}40)`, fontFamily: "'Nunito',sans-serif", display: "flex", flexDirection: "column", alignItems: "center", padding: "env(safe-area-inset-top,12px) 8px env(safe-area-inset-bottom,16px)", position: "relative", overflow: "hidden", userSelect: "none", WebkitUserSelect: "none" }}>
       <GoogleFonts />
       <Particles season={seasonIdx} count={6} />
       <PourDroplets anim={pourAnim} />
@@ -829,7 +937,7 @@ export default function SpiritJars() {
       </div>
 
       {/* Stats */}
-      <div style={{ display: "flex", gap: 28, marginBottom: 10, padding: "8px 32px", background: "rgba(255,255,255,0.55)", borderRadius: 26, backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)", border: "1.5px solid rgba(255,255,255,0.72)", position: "relative", zIndex: 10, boxShadow: "0 4px 16px rgba(0,0,0,0.06)" }}>
+      <div style={{ display: "flex", gap: 22, marginBottom: 10, padding: "8px 28px", background: "rgba(255,255,255,0.55)", borderRadius: 26, backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)", border: "1.5px solid rgba(255,255,255,0.72)", position: "relative", zIndex: 10, boxShadow: "0 4px 16px rgba(0,0,0,0.06)" }}>
         <div style={{ textAlign: "center" }}>
           <div style={{ color: "#9AB892", fontSize: "0.52rem", fontWeight: 700, letterSpacing: 1.2 }}>MOVES</div>
           <div style={{ color: "#3D5A36", fontSize: "1.3rem", fontWeight: 800, fontFamily: "'Comfortaa',cursive", lineHeight: "1.5rem" }}>{moves}</div>
@@ -842,6 +950,18 @@ export default function SpiritJars() {
           <div style={{ color: "#9AB892", fontSize: "0.52rem", fontWeight: 700, letterSpacing: 1.2 }}>STARS</div>
           <div style={{ fontSize: "0.9rem", lineHeight: "1.5rem" }}>{[1, 2, 3].map(st => <span key={st} style={{ color: st <= liveStars ? "#FFA726" : "#DDD", fontSize: "0.88rem" }}>★</span>)}</div>
         </div>
+        {timerMode && (() => {
+          const pct = totalTime > 0 ? timeLeft / totalTime : 1;
+          const tColor = pct > 0.6 ? "#43A047" : pct > 0.3 ? "#FFA726" : "#E53935";
+          const mins = String(Math.floor(timeLeft / 60)).padStart(2, "0");
+          const secs = String(timeLeft % 60).padStart(2, "0");
+          return (
+            <div style={{ textAlign: "center" }}>
+              <div style={{ color: "#9AB892", fontSize: "0.52rem", fontWeight: 700, letterSpacing: 1.2 }}>TIME</div>
+              <div style={{ color: tColor, fontSize: "1.15rem", fontWeight: 800, fontFamily: "'Comfortaa',cursive", lineHeight: "1.5rem", animation: timeLeft <= 15 ? "timerPulse 0.6s ease-in-out infinite" : "none" }}>{mins}:{secs}</div>
+            </div>
+          );
+        })()}
       </div>
 
       {/* Companion */}
@@ -854,24 +974,25 @@ export default function SpiritJars() {
       <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 18, position: "relative", zIndex: 10, padding: "18px 16px 14px", background: "rgba(255,255,255,0.22)", borderRadius: 26, border: "1.5px solid rgba(255,255,255,0.42)", backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)", boxShadow: "0 8px 32px rgba(0,0,0,0.06)", maxWidth: "100%" }}>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", justifyContent: "center" }}>
           {jars.slice(0, jarsPerRow).map((jar, i) => (
-            <Jar key={i} layers={jar} selected={selected === i} completed={completedJars.has(i)} hintTarget={selected >= 0 && selected !== i && validTargets.has(i)} shake={shakeJar === i} onClick={() => handleJarClick(i)} index={i} colorBlind={settings.colorBlind} />
+            <Jar key={i} layers={jar} selected={selected === i} completed={completedJars.has(i)} hintTarget={(selected >= 0 && selected !== i && validTargets.has(i)) || hintTo === i} hintSource={hintFrom === i} shake={shakeJar === i} onClick={() => handleJarClick(i)} index={i} colorBlind={settings.colorBlind} />
           ))}
         </div>
         {jars.length > jarsPerRow && (
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap", justifyContent: "center" }}>
             {jars.slice(jarsPerRow).map((jar, i) => {
               const ri = jarsPerRow + i;
-              return <Jar key={ri} layers={jar} selected={selected === ri} completed={completedJars.has(ri)} hintTarget={selected >= 0 && selected !== ri && validTargets.has(ri)} shake={shakeJar === ri} onClick={() => handleJarClick(ri)} index={ri} colorBlind={settings.colorBlind} />;
+              return <Jar key={ri} layers={jar} selected={selected === ri} completed={completedJars.has(ri)} hintTarget={(selected >= 0 && selected !== ri && validTargets.has(ri)) || hintTo === ri} hintSource={hintFrom === ri} shake={shakeJar === ri} onClick={() => handleJarClick(ri)} index={ri} colorBlind={settings.colorBlind} />;
             })}
           </div>
         )}
       </div>
 
       {/* Buttons */}
-      <div style={{ display: "flex", gap: 12, marginTop: 16, position: "relative", zIndex: 10 }}>
+      <div style={{ display: "flex", gap: 10, marginTop: 16, position: "relative", zIndex: 10, flexWrap: "wrap", justifyContent: "center" }}>
         {[{ label: "↩ Undo", action: undo, disabled: history.length === 0 }, { label: "↻ Restart", action: restart, disabled: false }].map(({ label, action, disabled }) => (
-          <button key={label} onClick={action} disabled={disabled} style={{ fontFamily: "'Comfortaa',cursive", fontSize: "0.85rem", fontWeight: 700, padding: "12px 26px", background: disabled ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.60)", color: disabled ? "#BDBDBD" : "#558B52", border: "1.5px solid rgba(255,255,255,0.52)", borderRadius: 28, cursor: disabled ? "not-allowed" : "pointer", backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)", transition: "all 0.2s", boxShadow: disabled ? "none" : "0 4px 14px rgba(0,0,0,0.07)", touchAction: "manipulation", WebkitTapHighlightColor: "transparent", minWidth: 96, minHeight: 44 }}>{label}</button>
+          <button key={label} onClick={action} disabled={disabled} style={{ fontFamily: "'Comfortaa',cursive", fontSize: "0.85rem", fontWeight: 700, padding: "12px 22px", background: disabled ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.60)", color: disabled ? "#BDBDBD" : "#558B52", border: "1.5px solid rgba(255,255,255,0.52)", borderRadius: 28, cursor: disabled ? "not-allowed" : "pointer", backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)", transition: "all 0.2s", boxShadow: disabled ? "none" : "0 4px 14px rgba(0,0,0,0.07)", touchAction: "manipulation", WebkitTapHighlightColor: "transparent", minWidth: 88, minHeight: 44 }}>{label}</button>
         ))}
+        <button onClick={handleHint} disabled={!!result} style={{ fontFamily: "'Comfortaa',cursive", fontSize: "0.85rem", fontWeight: 700, padding: "12px 22px", background: result ? "rgba(255,255,255,0.18)" : "linear-gradient(135deg,rgba(255,210,50,0.85),rgba(255,160,30,0.80))", color: result ? "#BDBDBD" : "#5D3A00", border: "1.5px solid rgba(255,210,50,0.50)", borderRadius: 28, cursor: result ? "not-allowed" : "pointer", backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)", transition: "all 0.2s", boxShadow: result ? "none" : "0 4px 14px rgba(255,180,30,0.28)", touchAction: "manipulation", WebkitTapHighlightColor: "transparent", minWidth: 88, minHeight: 44 }}>💡 Hint</button>
       </div>
 
       <p style={{ color: `${s.accent}80`, fontFamily: "'Comfortaa',cursive", fontSize: "0.65rem", fontWeight: 600, letterSpacing: 1.5, marginTop: 12, position: "relative", zIndex: 5, textAlign: "center" }}>
@@ -906,25 +1027,42 @@ export default function SpiritJars() {
 
       {/* WIN OVERLAY */}
       {result === "win" && (() => {
-        const winStars = moves <= lv.colors * 3 ? 3 : moves <= lv.colors * 5 ? 2 : 1;
+        const winStars = timerMode
+          ? (timeLeft > totalTime * 0.6 ? 3 : timeLeft > 0 ? 2 : 1)
+          : (hintsUsed === 0 && moves <= lv.colors * 3 ? 3 : moves <= lv.colors * 5 ? 2 : 1);
+        const goNext = (fn) => { setWinExiting(true); setTimeout(() => { setWinExiting(false); fn(); }, 300); };
         return (
-          <div style={{ position: "fixed", inset: 0, background: `linear-gradient(160deg,${s.sky1}f2,${s.sky2}f5)`, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", zIndex: 500, animation: "fadeUp 0.45s ease", backdropFilter: "blur(18px)", WebkitBackdropFilter: "blur(18px)", userSelect: "none" }}>
+          <div style={{ position: "fixed", inset: 0, background: `linear-gradient(160deg,${s.sky1}f2,${s.sky2}f5)`, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", zIndex: 500, animation: winExiting ? "winFadeOut 0.3s ease forwards" : "fadeUp 0.45s ease", backdropFilter: "blur(18px)", WebkitBackdropFilter: "blur(18px)", userSelect: "none" }}>
             <div style={{ animation: "popIn 0.5s cubic-bezier(0.34,1.56,0.64,1)" }}><Companion mood="happy" /></div>
             <h2 style={{ fontFamily: "'Comfortaa',cursive", color: "#3D5A36", fontSize: "2.3rem", fontWeight: 700, letterSpacing: 4, margin: "14px 0 4px", textShadow: `0 3px 14px ${s.accent}28` }}>Purified!</h2>
             <p style={{ color: "#78A070", fontFamily: "'Comfortaa',cursive", fontSize: "0.95rem", fontWeight: 600, marginBottom: 18 }}>The spirits dance with joy ✨</p>
             <div style={{ fontSize: "2.8rem", marginBottom: 8 }}>
               {[1, 2, 3].map((st, i) => <span key={st} style={{ display: "inline-block", color: st <= winStars ? "#FFA726" : "#DDD", textShadow: st <= winStars ? "0 0 14px rgba(255,167,38,0.65)" : "none", margin: "0 5px", animation: st <= winStars ? `starPop 0.5s ${i * 0.18}s both` : "none" }}>★</span>)}
             </div>
-            <div style={{ fontFamily: "'Comfortaa',cursive", color: "#558B52", fontSize: "1rem", fontWeight: 700, marginBottom: 34 }}>Solved in {moves} moves</div>
+            <div style={{ fontFamily: "'Comfortaa',cursive", color: "#558B52", fontSize: "1rem", fontWeight: 700, marginBottom: timerMode ? 8 : 34 }}>Solved in {moves} moves</div>
+            {timerMode && <div style={{ fontFamily: "'Comfortaa',cursive", color: "#43A047", fontSize: "0.85rem", fontWeight: 700, marginBottom: 26 }}>⚡ {String(Math.floor(timeLeft / 60)).padStart(2, "0")}:{String(timeLeft % 60).padStart(2, "0")} remaining</div>}
             {isDaily && dailyStreak > 1 && <div style={{ color: "#E65100", fontWeight: 700, fontSize: "0.9rem", marginBottom: 18, animation: "streakPulse 2s ease-in-out infinite" }}>🔥 {dailyStreak} day streak!</div>}
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap", justifyContent: "center", padding: "0 20px" }}>
-              <button onClick={restart} style={winBtnStyle(s.accent, true)}>Replay</button>
-              {!isDaily && levelIdx < LEVELS.length - 1 && <button onClick={() => startLevel(levelIdx + 1)} style={winBtnStyle("#66BB6A", true)}>Next →</button>}
-              {isDaily ? <button onClick={() => setScreen("daily")} style={winBtnStyle("#FFB300", true)}>Daily Home</button> : <button onClick={() => setScreen("levels")} style={winBtnStyle(null, false)}>Shelves</button>}
+              <button onClick={() => goNext(restart)} style={winBtnStyle(s.accent, true)}>Replay</button>
+              {!isDaily && levelIdx < LEVELS.length - 1 && <button onClick={() => goNext(() => startLevel(levelIdx + 1))} style={winBtnStyle("#66BB6A", true)}>Next →</button>}
+              {isDaily ? <button onClick={() => goNext(() => setScreen("daily"))} style={winBtnStyle("#FFB300", true)}>Daily Home</button> : <button onClick={() => goNext(() => setScreen("levels"))} style={winBtnStyle(null, false)}>Shelves</button>}
             </div>
           </div>
         );
       })()}
+
+      {/* TIMEOUT OVERLAY */}
+      {result === "timeout" && (
+        <div style={{ position: "fixed", inset: 0, background: "linear-gradient(160deg,#FCE4ECf2,#E8EAF6f5)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", zIndex: 500, animation: "fadeUp 0.45s ease", backdropFilter: "blur(18px)", WebkitBackdropFilter: "blur(18px)", userSelect: "none" }}>
+          <div style={{ animation: "popIn 0.5s cubic-bezier(0.34,1.56,0.64,1)" }}><Companion mood="sad" /></div>
+          <h2 style={{ fontFamily: "'Comfortaa',cursive", color: "#B71C1C", fontSize: "2.2rem", fontWeight: 700, letterSpacing: 3, margin: "14px 0 4px" }}>Time's Up! ⏰</h2>
+          <p style={{ color: "#78A070", fontFamily: "'Comfortaa',cursive", fontSize: "0.95rem", fontWeight: 600, marginBottom: 34 }}>The spirits faded into the mist…</p>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", justifyContent: "center", padding: "0 20px" }}>
+            <button onClick={restart} style={winBtnStyle("#E53935", true)}>Try Again</button>
+            <button onClick={() => setScreen("levels")} style={winBtnStyle(null, false)}>Shelves</button>
+          </div>
+        </div>
+      )}
 
       {/* Tutorial */}
       {showTutorial && <TutorialOverlay step={tutorialStep} onNext={() => { if (tutorialStep < 2) setTutorialStep(t => t + 1); else doneTutorial(); }} onSkip={doneTutorial} />}
@@ -1029,5 +1167,17 @@ const globalCSS = `
   @keyframes streakPulse {
     0%, 100% { text-shadow: 0 0 8px rgba(255,100,0,0.5);  }
     50%       { text-shadow: 0 0 22px rgba(255,100,0,0.9); }
+  }
+  @keyframes winFadeOut {
+    from { opacity: 1; transform: scale(1); }
+    to   { opacity: 0; transform: scale(1.05); }
+  }
+  @keyframes hintSourcePulse {
+    0%, 100% { transform: translateY(-8px) scale(1.05); }
+    50%       { transform: translateY(-12px) scale(1.08); }
+  }
+  @keyframes timerPulse {
+    0%, 100% { transform: scale(1); }
+    50%       { transform: scale(1.12); }
   }
 `;
